@@ -1,0 +1,28 @@
+{
+  "_comment": "Illustrative inbound reply webhook shape. Adapt fields to the Nylas API version you use (v3 grants). Use this as a local test fixture if needed.",
+  "id": "evt_demo_001",
+  "type": "message.created",
+  "data": {
+    "object": {
+      "id": "msg_inbound_demo_001",
+      "thread_id": "thread_demo_abc",
+      "subject": "Re: Aisha, quick idea for Northwind Labs",
+      "from": [
+        {
+          "name": "Aisha Khan",
+          "email": "REPLACE_WITH_YOUR_TEST_EMAIL_1@example.com"
+        }
+      ],
+      "to": [
+        {
+          "name": "You",
+          "email": "YOUR_CONNECTED_MAILBOX@gmail.com"
+        }
+      ],
+      "body": "Hi — this looks interesting. Can we talk next Tuesday afternoon?",
+      "snippet": "Hi — this looks interesting. Can we talk next Tuesday afternoon?",
+      "unread": true,
+      "date": 1743148800
+    }
+  }
+}

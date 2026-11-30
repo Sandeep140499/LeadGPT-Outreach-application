@@ -1,0 +1,19 @@
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+*.log
+
+# LeadGPT update private files
+# LeadGPT: append these rules to the project root .gitignore.
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+*.log
+private_prospects*.csv
+**/task_assets/demo_prospects.csv
+.leadgpt-update-backups/
+*.zip

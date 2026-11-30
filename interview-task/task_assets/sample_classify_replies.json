@@ -1,0 +1,25 @@
+{
+  "_comment": "Use these reply texts to manually test your classifier (AI or rule-based).",
+  "samples": [
+    {
+      "text": "Sounds good — can we do a quick call Thursday?",
+      "expected": "INTERESTED"
+    },
+    {
+      "text": "Not interested, please remove me from your list.",
+      "expected": "NOT_INTERESTED"
+    },
+    {
+      "text": "I am out of office until April 5th with limited access to email.",
+      "expected": "OOO_AUTOMATED"
+    },
+    {
+      "text": "Who is this and how did you get my email?",
+      "expected": "OTHER"
+    },
+    {
+      "text": "Thanks, please send more info about pricing.",
+      "expected": "INTERESTED"
+    }
+  ]
+}

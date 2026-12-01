@@ -1,0 +1,43 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { after, before, beforeEach, test } from "node:test";
+import bcrypt from "bcryptjs";
+import mongoose from "mongoose";
+import request from "supertest";
+import { createApp } from "../src/app.js";
+import type { AuthConfig } from "../src/config.js";
+import { Operator, mongoOperators } from "../src/operator-store.js";
+import { AuthSession, mongoSessions } from "../src/session-store.js";
+
+const databaseName = "leadgpt_registration_test_" + randomUUID().replaceAll("-", "");
+const token = "34".repeat(32); const password = "Stored-operator-fixture-1234";
+const config: AuthConfig = { operatorEmail: null, operatorPasswordHash: null, jwtSecret: "ab".repeat(32), frontendOrigin: "http://localhost:5173", secureCookies: false, authMode: "database", registrationToken: token, apiOrigin: "http://localhost:4000", docsEnabled: true };
+const app = () => createApp(config, mongoSessions, async () => {}, undefined, undefined, undefined, undefined, mongoOperators);
+before(async () => { await mongoose.connect(process.env.TEST_MONGODB_URI ?? "mongodb://127.0.0.1:27017", { dbName: databaseName, serverSelectionTimeoutMS: 5000 }); await Promise.all([Operator.init(), AuthSession.init()]); });
+beforeEach(async () => { await Promise.all([Operator.deleteMany({}), AuthSession.deleteMany({})]); });
+after(async () => { if (mongoose.connection.db?.databaseName === databaseName) await mongoose.connection.db.dropDatabase(); await mongoose.disconnect(); });
+test("Mongo singleton enforces concurrent first-operator registration and persistent revocable login", async () => {
+  const server = app();
+  const results = await Promise.all(["one", "two"].map(name => request(server).post("/api/auth/register").set("X-Operator-Setup-Token", token).send({ email: name + "@controlled.test", password })));
+  assert.deepEqual(results.map(value => value.status).sort(), [201, 409]); assert.equal(await Operator.countDocuments(), 1);
+  const credentials = (await mongoOperators.find())!; assert.equal(await bcrypt.compare(password, credentials.passwordHash), true);
+  const browser = request.agent(server);
+  const login = await browser.post("/api/auth/login").send({ email: credentials.email, password }).expect(200);
+  assert.equal(await AuthSession.countDocuments(), 1);
+  await browser.get("/api/auth/me").expect(200);
+  const copied = String(login.headers["set-cookie"]).split(";")[0]!;
+  await browser.post("/api/auth/logout").expect(204);
+  assert.equal(await AuthSession.countDocuments(), 0);
+  await request(server).get("/api/auth/me").set("Cookie", copied).expect(401);
+});
+test("database operator survives app reconstruction without setup token and never appears in public docs", async () => {
+  await mongoOperators.createFirst({ email: "persistent-owner@controlled.test", passwordHash: await bcrypt.hash(password, 12) });
+  const restarted = createApp({ ...config, registrationToken: null }, mongoSessions, async () => {}, undefined, undefined, undefined, undefined, mongoOperators);
+  const availability = await request(restarted).get("/api/auth/registration").expect(200);
+  assert.equal(availability.body.configured, true); assert.equal(availability.body.registrationEnabled, false);
+  await request(restarted).post("/api/auth/register").send({ email: "other@controlled.test", password }).expect(409);
+  await request(restarted).post("/api/auth/login").send({ email: "persistent-owner@controlled.test", password }).expect(200);
+  const schema = await request(restarted).get("/api/openapi.json").expect(200);
+  assert.equal(JSON.stringify(schema.body).includes("persistent-owner@controlled.test"), false);
+  assert.equal(JSON.stringify(schema.body).includes((await mongoOperators.find())!.passwordHash), false);
+});

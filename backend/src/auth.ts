@@ -1,10 +1,11 @@
-import { randomUUID } from "node:crypto";
+import { randomUUID, timingSafeEqual } from "node:crypto";
 import bcrypt from "bcryptjs";
 import { Router, type CookieOptions, type Request, type RequestHandler } from "express";
 import { rateLimit } from "express-rate-limit";
 import jwt from "jsonwebtoken";
 import { z } from "zod";
 import type { AuthConfig } from "./config.js";
+import type { OperatorCredentials, OperatorStore } from "./operator-store.js";
 
 export interface StoredSession {
   id: string;
@@ -31,10 +32,11 @@ const loginSchema = z.object({
 });
 
 // Cross-origin browser writes are rejected; non-browser CLI requests may omit Origin.
-export function trustedOrigin(frontendOrigin: string): RequestHandler {
+export function trustedOrigin(origins: string | readonly string[]): RequestHandler {
+  const allowed = new Set(typeof origins === "string" ? [origins] : origins);
   return (req, res, next) => {
     const origin = req.get("origin");
-    if (!["GET", "HEAD", "OPTIONS"].includes(req.method) && origin && origin !== frontendOrigin) {
+    if (!["GET", "HEAD", "OPTIONS"].includes(req.method) && origin && !allowed.has(origin)) {
       res.status(403).json({ error: "Origin is not allowed" });
       return;
     }
@@ -42,8 +44,13 @@ export function trustedOrigin(frontendOrigin: string): RequestHandler {
   };
 }
 
-export function createAuth(config: AuthConfig, sessions: SessionStore) {
+export function createAuth(config: AuthConfig, sessions: SessionStore, operators?: OperatorStore) {
   const router = Router();
+  router.use((_req, res, next) => { res.setHeader("Cache-Control", "no-store"); next(); });
+  async function currentOperator(): Promise<OperatorCredentials | null> {
+    if (config.authMode === "database") return operators ? operators.find() : null;
+    return config.operatorEmail && config.operatorPasswordHash ? { email: config.operatorEmail, passwordHash: config.operatorPasswordHash } : null;
+  }
   const cookieOptions: CookieOptions = {
     httpOnly: true,
     secure: config.secureCookies,
@@ -79,12 +86,13 @@ export function createAuth(config: AuthConfig, sessions: SessionStore) {
 
   const requireAuth: RequestHandler = async (req, res, next) => {
     const sessionId = await readSession(req);
-    if (!sessionId) {
+    const operator = sessionId ? await currentOperator() : null;
+    if (!sessionId || !operator) {
       res.status(401).json({ error: "Authentication required" });
       return;
     }
     res.locals.sessionId = sessionId;
-    res.locals.operator = { email: config.operatorEmail };
+    res.locals.operator = { email: operator.email };
     res.setHeader("Cache-Control", "no-store");
     next();
   };
@@ -98,6 +106,31 @@ export function createAuth(config: AuthConfig, sessions: SessionStore) {
     message: { error: "Too many login attempts. Try again later." },
   });
 
+  const registrationLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: "draft-8", legacyHeaders: false,
+    message: { error: "Too many registration attempts. Try again later." },
+  });
+  router.get("/registration", async (_req, res) => {
+    const configured = !!await currentOperator();
+    const enabled = !configured && config.authMode === "database" && !!config.registrationToken && !!operators;
+    res.json({ singleOperator: true, configured, registrationEnabled: enabled, authMode: config.authMode ?? "environment" });
+  });
+  router.post("/register", registrationLimiter, async (req, res) => {
+    if (await currentOperator()) { res.status(409).json({ error: "The single operator is already configured. Use login." }); return; }
+    if (config.authMode !== "database" || !config.registrationToken || !operators) {
+      res.status(503).json({ error: "First-operator registration is not enabled. Run npm run setup:registration on a fresh setup." }); return;
+    }
+    const token = req.get("X-Operator-Setup-Token") ?? "";
+    if (!/^[a-fA-F0-9]{64}$/.test(token) || !timingSafeEqual(Buffer.from(token, "hex"), Buffer.from(config.registrationToken, "hex"))) {
+      res.status(403).json({ error: "A valid private operator setup token is required" }); return;
+    }
+    const parsed = loginSchema.extend({ password: loginSchema.shape.password.refine(value => value.length >= 12, "Use at least 12 characters") }).strict().safeParse(req.body);
+    if (!parsed.success) { res.status(400).json({ error: "Enter a valid email and a password of at least 12 characters, within 72 UTF-8 bytes" }); return; }
+    const created = await operators.createFirst({ email: parsed.data.email, passwordHash: await bcrypt.hash(parsed.data.password, 12) });
+    if (!created) { res.status(409).json({ error: "The single operator is already configured. Use login." }); return; }
+    res.status(201).json({ user: { email: parsed.data.email } });
+  });
+
   router.post("/login", loginLimiter, async (req, res) => {
     const parsed = loginSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -106,9 +139,11 @@ export function createAuth(config: AuthConfig, sessions: SessionStore) {
     }
 
     const { email, password } = parsed.data;
+    const operator = await currentOperator();
+    if (!operator) { res.status(503).json({ error: "Register the first operator before logging in" }); return; }
     // Always compare the hash, including for a wrong email, to reduce timing differences.
-    const passwordMatches = await bcrypt.compare(password, config.operatorPasswordHash);
-    if (!passwordMatches || email !== config.operatorEmail) {
+    const passwordMatches = await bcrypt.compare(password, operator.passwordHash);
+    if (!passwordMatches || email !== operator.email) {
       res.status(401).json({ error: "Invalid email or password" });
       return;
     }
@@ -131,7 +166,7 @@ export function createAuth(config: AuthConfig, sessions: SessionStore) {
       ...cookieOptions,
       maxAge: SESSION_SECONDS * 1000,
     });
-    res.json({ user: { email: config.operatorEmail } });
+    res.json({ user: { email: operator.email } });
   });
 
   router.get("/me", requireAuth, (_req, res) => {

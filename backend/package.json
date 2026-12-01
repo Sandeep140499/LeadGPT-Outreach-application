@@ -13,9 +13,12 @@
     "setup:worker": "node scripts/setup-worker.mjs",
     "setup:webhooks": "node scripts/setup-webhooks.mjs",
     "docker:env": "node scripts/prepare-docker-env.mjs",
-    "test:integration": "node --import tsx --test test/sending-mongo.integration.ts test/replies-mongo.integration.ts",
+    "test:integration": "node --import tsx --test test/sending-mongo.integration.ts test/replies-mongo.integration.ts test/registration-mongo.integration.ts",
     "pretest": "tsc -p tsconfig.test.json",
-    "test": "node --import tsx --test test/auth.test.ts test/mailboxes.test.ts test/nylas.test.ts test/config.test.ts test/campaigns.test.ts test/csv.test.ts test/sending.test.ts test/sender.test.ts test/worker-setup.test.ts test/replies.test.ts test/webhook-setup.test.mjs"
+    "test": "node --import tsx --test test/auth.test.ts test/mailboxes.test.ts test/nylas.test.ts test/config.test.ts test/campaigns.test.ts test/csv.test.ts test/sending.test.ts test/sender.test.ts test/worker-setup.test.ts test/replies.test.ts test/webhook-setup.test.mjs test/registration.test.ts test/docs.test.ts test/registration-setup.test.mjs",
+    "setup:registration": "node scripts/setup-registration.mjs",
+    "docs:export": "node --import tsx scripts/export-openapi.mjs",
+    "docs:check": "node --import tsx scripts/check-openapi.mjs"
   },
   "engines": {
     "node": ">=24"
@@ -33,9 +36,11 @@
     "jsonwebtoken": "^9.0.2",
     "mongoose": "^9.0.0",
     "raw-body": "^4.0.0",
+    "swagger-ui-dist": "5.36.0",
     "zod": "^4.1.0"
   },
   "devDependencies": {
+    "@apidevtools/swagger-parser": "^13.1.0",
     "@types/cookie-parser": "^1.4.9",
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.3",
@@ -43,6 +48,7 @@
     "@types/jsonwebtoken": "^9.0.10",
     "@types/node": "^24.0.0",
     "@types/supertest": "^6.0.3",
+    "openapi-types": "^12.1.3",
     "supertest": "^7.1.4",
     "tsx": "^4.20.0",
     "typescript": "^5.9.3"

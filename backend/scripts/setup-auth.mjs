@@ -13,6 +13,10 @@ if (!existsSync(envPath)) {
 
 let contents = readFileSync(envPath, "utf8");
 const existing = parse(contents);
+if (existing.AUTH_MODE === "database" && !process.argv.includes("--reset")) {
+  console.log("Database operator mode is configured. Register/login through the API; this command will not replace that account.");
+  process.exit(0);
+}
 if (existing.OPERATOR_PASSWORD_HASH && existing.JWT_SECRET && !process.argv.includes("--reset")) {
   console.log("Authentication is already configured. Use npm run setup:auth -- --reset to generate new credentials.");
   process.exit(0);
@@ -44,6 +48,7 @@ function setValue(key, value) {
 setValue("OPERATOR_EMAIL", email);
 setValue("OPERATOR_PASSWORD_HASH", passwordHash);
 setValue("JWT_SECRET", secret);
+setValue("AUTH_MODE", "environment");
 if (!existing.NODE_ENV) setValue("NODE_ENV", "development");
 const temporaryPath = ".env.auth-setup.tmp";
 writeFileSync(temporaryPath, contents.trimEnd() + "\n", { mode: 0o600 });

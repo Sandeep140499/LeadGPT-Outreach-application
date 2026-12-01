@@ -12,6 +12,8 @@ import { createSendingRoutes } from "./sending/routes.js";
 import type { SendingServices } from "./sending/types.js";
 import { createInboxRoutes, createWebhookRoutes, WEBHOOK_PATH } from "./replies/routes.js";
 import type { ReplyServices } from "./replies/types.js";
+import type { OperatorStore } from "./operator-store.js";
+import { mountDocumentation } from "./docs/routes.js";
 
 export function createApp(
   config: AuthConfig,
@@ -21,16 +23,20 @@ export function createApp(
   campaignServices?: CampaignServices,
   sendingServices?: SendingServices,
   replyServices?: ReplyServices,
+  operators?: OperatorStore,
 ) {
   const app = express();
   app.use(helmet());
-  app.use(cors({ origin: config.frontendOrigin, credentials: true }));
+  const allowedOrigins = [config.frontendOrigin];
+  if (config.docsEnabled !== false && config.apiOrigin) allowedOrigins.push(config.apiOrigin);
+  app.use(cors({ origin: allowedOrigins, credentials: true }));
+  mountDocumentation(app, config.docsEnabled !== false);
   // Preserve raw (including gzip) bytes for HMAC verification. This public
   // endpoint has its own authentication and must precede JSON/browser guards.
   if (replyServices) app.use(WEBHOOK_PATH, createWebhookRoutes(replyServices));
   app.use(express.json({ limit: "1mb" }));
   app.use(cookieParser());
-  app.use("/api", trustedOrigin(config.frontendOrigin));
+  app.use("/api", trustedOrigin(allowedOrigins));
 
   app.get("/api/health", async (_req, res) => {
     try {
@@ -41,7 +47,7 @@ export function createApp(
     }
   });
 
-  const auth = createAuth(config, sessions);
+  const auth = createAuth(config, sessions, operators);
   app.use("/api/auth", auth.router);
   const mailboxes = mailboxServices ? createMailboxRoutes(config, mailboxServices, auth.requireAuth) : null;
   if (mailboxes) app.use("/api/mailboxes", mailboxes.callback);

@@ -17,3 +17,11 @@ private_prospects*.csv
 **/task_assets/demo_prospects.csv
 .leadgpt-update-backups/
 *.zip
+
+# LeadGPT private configuration and update backups
+.env
+.env.*
+!.env.example
+.leadgpt-update-backups/
+node_modules/
+dist/

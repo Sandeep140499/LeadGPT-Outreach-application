@@ -5,17 +5,32 @@ const environmentSchema = z.object({
   MONGODB_URI: z.string().min(1),
   FRONTEND_URL: z.string().url().default("http://localhost:5173"),
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
-  OPERATOR_EMAIL: z.string().trim().email().toLowerCase(),
-  OPERATOR_PASSWORD_HASH: z.string().regex(/^\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}$/),
+  AUTH_MODE: z.enum(["environment", "database"]).default("environment"),
+  OPERATOR_EMAIL: z.preprocess(value => value === "" ? undefined : value, z.string().trim().email().toLowerCase().optional()),
+  OPERATOR_PASSWORD_HASH: z.preprocess(value => value === "" ? undefined : value, z.string().regex(/^\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}$/).optional()),
+  OPERATOR_REGISTRATION_TOKEN: z.preprocess(value => value === "" ? undefined : value, z.string().regex(/^[a-fA-F0-9]{64}$/).optional()),
+  API_ORIGIN: z.string().url().optional(),
+  API_DOCS_ENABLED: z.enum(["true", "false"]).optional(),
   JWT_SECRET: z.string().regex(/^[a-fA-F0-9]{64,}$/),
+}).superRefine((env, context) => {
+  if (env.AUTH_MODE === "environment") {
+    if (!env.OPERATOR_EMAIL) context.addIssue({ code: "custom", path: ["OPERATOR_EMAIL"], message: "Configure the existing operator" });
+    if (!env.OPERATOR_PASSWORD_HASH) context.addIssue({ code: "custom", path: ["OPERATOR_PASSWORD_HASH"], message: "Configure the existing operator" });
+  } else if (env.OPERATOR_EMAIL || env.OPERATOR_PASSWORD_HASH) {
+    context.addIssue({ code: "custom", path: ["AUTH_MODE"], message: "Database registration uses a stored operator; keep legacy credentials blank" });
+  }
 });
 
 export interface AuthConfig {
-  operatorEmail: string;
-  operatorPasswordHash: string;
+  operatorEmail: string | null;
+  operatorPasswordHash: string | null;
   jwtSecret: string;
   frontendOrigin: string;
   secureCookies: boolean;
+  authMode?: "environment" | "database";
+  registrationToken?: string | null;
+  apiOrigin?: string;
+  docsEnabled?: boolean;
 }
 
 export interface NylasConfig {
@@ -61,12 +76,21 @@ export function loadConfig() {
   }
 
   const auth: AuthConfig = {
-    operatorEmail: env.OPERATOR_EMAIL,
-    operatorPasswordHash: env.OPERATOR_PASSWORD_HASH,
+    operatorEmail: env.OPERATOR_EMAIL ?? null,
+    operatorPasswordHash: env.OPERATOR_PASSWORD_HASH ?? null,
     jwtSecret: env.JWT_SECRET,
     frontendOrigin: frontendUrl.origin,
     secureCookies: env.NODE_ENV === "production",
+    authMode: env.AUTH_MODE,
+    registrationToken: env.OPERATOR_REGISTRATION_TOKEN ?? null,
+    docsEnabled: env.API_DOCS_ENABLED ? env.API_DOCS_ENABLED === "true" : env.NODE_ENV !== "production",
   };
+  if (env.API_ORIGIN) {
+    const api = new URL(env.API_ORIGIN);
+    if (api.username || api.password || api.search || api.hash || api.pathname !== "/" || !["http:", "https:"].includes(api.protocol) ||
+      (env.NODE_ENV === "production" && api.protocol !== "https:")) throw new Error("API_ORIGIN must be an origin; production requires HTTPS");
+    auth.apiOrigin = api.origin;
+  } else if (env.NODE_ENV !== "production") auth.apiOrigin = "http://localhost:" + env.PORT;
 
   let nylas: NylasConfig | null = null;
   if (process.env.NYLAS_API_KEY || process.env.NYLAS_CLIENT_ID) {

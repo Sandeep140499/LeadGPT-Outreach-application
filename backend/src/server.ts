@@ -11,11 +11,12 @@ import { InboundEvent } from "./replies/model.js";
 import { mongoReplies } from "./replies/store.js";
 import { ReplyProcessor } from "./replies/service.js";
 import { NylasReplyReader } from "./replies/nylas.js";
+import { Operator, mongoOperators } from "./operator-store.js";
 
 async function start() {
   const config = loadConfig();
   await mongoose.connect(config.mongoUri, { serverSelectionTimeoutMS: 10000 });
-  await Promise.all([AuthSession.init(), Mailbox.init(), OAuthState.init(), Campaign.init(), Prospect.init(), SendJob.init(), MailboxQuota.init(), MailboxLease.init(), WorkerHeartbeat.init(), InboundEvent.init()]);
+  await Promise.all([AuthSession.init(), Operator.init(), Mailbox.init(), OAuthState.init(), Campaign.init(), Prospect.init(), SendJob.init(), MailboxQuota.init(), MailboxLease.init(), WorkerHeartbeat.init(), InboundEvent.init()]);
   console.log("MongoDB connected");
   console.log("Nylas mailbox integration: " + (config.nylas ? new URL(config.nylas.apiUri).hostname : "not configured"));
   console.log("Campaign drafts and CSV import ready");
@@ -34,10 +35,11 @@ async function start() {
   }, { store: mongoCampaigns, mailboxes: mongoMailboxes }, { store: mongoSending, config: config.worker, providerConfigured: config.nylas !== null, repliesReady: !!config.replies.webhookSecret }, {
     secret: config.replies.webhookSecret, publicApiUrl: config.replies.publicApiUrl,
     accept: notification => replies.accept(notification), queries: mongoReplies,
-  });
+  }, mongoOperators);
 
   const server = app.listen(config.port, () => {
     console.log("API running at http://localhost:" + config.port);
+    if (config.auth.docsEnabled) console.log("Swagger UI: http://localhost:" + config.port + "/api/docs/");
   });
   server.on("error", (error) => {
     console.error("API server error:", error.message);
